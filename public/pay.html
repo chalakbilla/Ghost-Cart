@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approve payment</title>
+<link rel="stylesheet" href="/theme.css"><style>body{display:grid;place-items:center;padding:20px}main{max-width:420px;width:100%;text-align:center}#photo{width:100%;height:240px;object-fit:contain;background:#fff;border-radius:12px}#pay{width:100%;padding:12px;background:var(--brand);color:#fff}</style></head>
+<body><main class="panel"><h1>Approve payment</h1><img id="photo" alt="" hidden><p id="info">Loading…</p><button id="pay" hidden></button><p id="result"></p></main>
+<script>
+const params = new URLSearchParams(location.search);
+const quoteId = params.get('quote'), signature = params.get('sig');
+const $ = (id) => document.getElementById(id);
+const rs = (p) => '₹' + (p / 100).toLocaleString('en-IN');
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error);
+  return json;
+}
+function show(o) {
+  $('pay').hidden = true;
+  $('result').textContent = o.status === 'paid' ? `Paid. ${o.productName} is yours.`
+    : o.status === 'refunded' ? `Sorry: ${o.reason === 'sold_out' ? 'it sold out as you paid' : 'the quote expired'}. ${rs(o.amount)} was refunded.` + (o.alternative ? ` Alternative: ${o.alternative.name} at ${rs(o.alternative.amount)}.` : '')
+    : o.status === 'refund_failed' ? 'Payment received but the item is unavailable. The refund did not go through yet; the merchant has been flagged to retry.'
+    : 'Status: ' + o.status;
+}
+const script = (src) => new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'), { src, onload: ok, onerror: fail })));
+
+(async () => {
+  const { quote, mode, keyId, order } = await api(`/api/quote?quote=${encodeURIComponent(quoteId)}&sig=${encodeURIComponent(signature)}`);
+  $('info').textContent = `${quote.productName} — ${rs(quote.amount)} · ${mode === 'SIMULATED' ? 'SIMULATED payment, no money moves' : 'Razorpay test mode'}`;
+  $('photo').onload = () => { $('photo').hidden = false; };
+  $('photo').src = `/img/${encodeURIComponent(quote.productId)}.jpg`;
+  if (order && order.status !== 'awaiting_payment') return show(order);
+  $('pay').hidden = false;
+  $('pay').textContent = `Pay ${rs(quote.amount)}`;
+  $('pay').onclick = async () => {
+    try {
+      if (mode === 'SIMULATED') return show(await api('/api/mock-pay', { quoteId, signature }));
+      const created = await api('/agent/order', { quoteId, signature });
+      await script('https://checkout.razorpay.com/v1/checkout.js');
+      new Razorpay({ key: keyId, order_id: created.id, name: 'Ghost Cart demo', description: quote.productName,
+        handler: async (r) => { try { show(await api('/api/confirm', r)); } catch (e) { $('result').textContent = e.message; } } }).open();
+    } catch (e) { $('result').textContent = e.message; }
+  };
+})().catch((e) => { $('info').textContent = e.message; });
+</script></body></html>
