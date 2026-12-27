@@ -1,0 +1,16 @@
+{
+  "name": "ghost-cart",
+  "version": "0.1.0",
+  "description": "Abandoned-cart recovery for AI buyers, on Razorpay test mode",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test"
+  },
+  "optionalDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}
